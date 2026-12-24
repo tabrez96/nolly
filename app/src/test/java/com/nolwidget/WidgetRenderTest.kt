@@ -238,4 +238,36 @@ class WidgetRenderTest {
         d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
         assertEquals("Kids" to 4000L, CardStore(c).cards()[1].let { it.name to it.balanceFils })
     }
+
+    @Test fun lateLoadErrorKeepsTheSavedMessage() {
+        val a = check("b").get()
+        a.onRead(result("0400000002", "AED 40.00"))
+        val saved = message(a)
+        a.onLoadFailed(android.webkit.WebViewClient.ERROR_CONNECT)
+        assertEquals(saved, message(a))
+        assertEquals(View.GONE, a.findViewById<View>(R.id.retry).visibility)
+    }
+
+    @Test fun changedCardsAreNotOfferedForSearch() {
+        val a = Robolectric.buildActivity(CheckActivity::class.java, Intent()).setup().get()
+        CardStore(c).remove("b")
+        CardStore(c).put(CardStore(c).cards()[1].copy(tagId = "0499999999"))
+        a.findViewById<View>(R.id.skip).performClick() // "b" is gone and "c" has a new tag ID
+        assertTrue(a.isFinishing)
+    }
+
+    @Test fun returningToAnOldCheckStartsAFreshPage() {
+        val ctl = check("b"); val a = ctl.get()
+        val web = org.robolectric.Shadows.shadowOf(a.findViewById<android.webkit.WebView>(R.id.web))
+        val first = web.lastLoadedUrl
+        ctl.pause(); ctl.resume()
+        a.findViewById<View>(R.id.web).visibility = View.VISIBLE
+        ctl.pause(); ctl.resume() // nothing changed: the page stays
+        assertEquals(View.VISIBLE, a.findViewById<View>(R.id.web).visibility)
+        ctl.pause()
+        CardStore(c).update("b", "0400000002") { it.copy(balanceFils = 4000, updatedAt = 1766490000000) }
+        ctl.resume() // checked elsewhere: reloaded, so hidden again
+        assertEquals(View.INVISIBLE, a.findViewById<View>(R.id.web).visibility)
+        assertEquals(first, web.lastLoadedUrl)
+    }
 }

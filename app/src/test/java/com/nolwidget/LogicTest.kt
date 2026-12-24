@@ -26,10 +26,13 @@ class LogicTest {
         assertEquals(500L, findBalance("5.00 Dhs"))
     }
     @Test fun ignoresPendingAmounts() {
-        listOf("Pending balance: AED 10.00", "Pending balance: 10.00 AED", "Pending balance\n\nAED 10.00", "AED pending 10.00")
+        listOf("Pending balance: AED 10.00", "Pending balance: 10.00 AED", "Pending balance\n\nAED 10.00", "AED pending 10.00",
+            "Pending top-up to be added: AED 10.00")
             .forEach { assertNull(it, findBalance(it)) }
         assertEquals(2350L, findBalance("Card Balance\n\nAED 23.50\n\nPending balance\n\nAED 10.00"))
-        assertEquals(2350L, findBalance("Pending balance: None\nCard balance: 23.50"))
+        listOf("Pending balance: None\nCard balance: 23.50", "Pending balance: None\nAvailable: AED 23.50",
+            "Pending balance: -\nAvailable: AED 23.50", "Pending balance\nAvailable\nAED 23.50", "Pending: None Available: AED 23.50")
+            .forEach { assertEquals(it, 2350L, findBalance(it)) }
     }
     @Test fun refusesToGuess() {
         assertNull(findBalance("Something went wrong !!"))

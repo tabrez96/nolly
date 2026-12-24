@@ -34,6 +34,7 @@ class CheckActivity : Activity() {
     private var entering = false // the manual entry form is open
     private var read = false // this card's result has been handled
     private var resumed = false
+    private var lastChecked: Long? = null // when this card was last checked as its page was opened
     private val advance = Runnable { next() }
     private val card get() = queue[index]
 
@@ -78,7 +79,12 @@ class CheckActivity : Activity() {
         super.onResume()
         resumed = true
         startNfc {}
-        if (read) handler.postDelayed(advance, 1500) else startPolling()
+        when {
+            read -> handler.postDelayed(advance, 1500)
+            // Changed or checked elsewhere meanwhile: a result still on this page would be out of date.
+            stored()?.updatedAt != lastChecked || stored() == null -> load()
+            else -> startPolling()
+        }
     }
 
     /** Nothing is read, saved or moved on while the screen isn't in front. */
@@ -107,8 +113,12 @@ class CheckActivity : Activity() {
         if (resumed && prepared && !entering && !read && !failed) handler.post(poll)
     }
 
+    /** The card as saved now, or null if it was removed or its tag ID changed. */
+    private fun stored() = store.cards().find { it.id == card.id && it.tagId == card.tagId }
+
     /** A fresh page per card, so one card's result can never be read as another's. */
     private fun load() {
+        lastChecked = (stored() ?: return next()).updatedAt
         failed = false
         read = false
         prepared = false
@@ -119,6 +129,7 @@ class CheckActivity : Activity() {
     }
 
     internal fun onLoadFailed(code: Int) {
+        if (read) return
         failed = true
         handler.removeCallbacks(poll)
         web.visibility = View.INVISIBLE

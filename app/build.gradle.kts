@@ -6,8 +6,8 @@ android {
         applicationId = "com.nolwidget"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 8
+        versionName = "1.7"
     }
     // Optional private key (not in Git), so rebuilt APKs install over earlier ones.
     // Without it, Gradle uses this computer's own debug key.
