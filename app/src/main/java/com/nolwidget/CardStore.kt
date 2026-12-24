@@ -34,9 +34,14 @@ class CardStore(context: Context) {
         else list.toMutableList().apply { add(to, removeAt(from)) }
     }
 
-    /** Changes a card only if it still exists with the same tag, so a late result cannot undo an edit. */
-    fun update(id: String, tagId: String, change: (Card) -> Card) = edit { list ->
-        list.map { if (it.id == id && it.tagId == tagId) change(it) else it }
+    /**
+     * Changes a card only if it still exists with the same tag, so a late result cannot undo an edit.
+     * Returns whether it did.
+     */
+    fun update(id: String, tagId: String, change: (Card) -> Card): Boolean {
+        var found = false
+        edit { list -> list.map { if (it.id == id && it.tagId == tagId) change(it).also { found = true } else it } }
+        return found
     }
 
     private fun edit(change: (List<Card>) -> List<Card>) = synchronized(lock) {

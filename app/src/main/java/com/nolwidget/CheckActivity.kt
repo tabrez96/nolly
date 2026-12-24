@@ -12,7 +12,6 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import org.json.JSONObject
@@ -26,11 +25,15 @@ class CheckActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val web by lazy { findViewById<WebView>(R.id.web) }
     private val message by lazy { findViewById<TextView>(R.id.message) }
-    private val action by lazy { findViewById<Button>(R.id.action) }
+    private val retry by lazy { findViewById<View>(R.id.retry) }
+    private val enter by lazy { findViewById<View>(R.id.enter) }
     private var queue = emptyList<Card>()
     private var index = 0
     private var failed = false
+    private var prepared = false // RTA's form is filled in and waiting for Search
+    private var entering = false // the manual entry form is open
     private var read = false // this card's result has been handled
+    private var resumed = false
     private val advance = Runnable { next() }
     private val card get() = queue[index]
 
@@ -65,12 +68,27 @@ class CheckActivity : Activity() {
             override fun onPageCommitVisible(v: WebView, url: String) { if (!failed) web.visibility = View.VISIBLE }
         }
         findViewById<View>(R.id.skip).setOnClickListener { next() }
+        retry.setOnClickListener { load() }
+        enter.setOnClickListener { enter() }
         load()
     }
 
     // Taps do nothing here, but holding NFC stops a card still on the phone from opening another app.
-    override fun onResume() { super.onResume(); startNfc {} }
-    override fun onPause() { super.onPause(); stopNfc() }
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        startNfc {}
+        if (read) handler.postDelayed(advance, 1500) else startPolling()
+    }
+
+    /** Nothing is read, saved or moved on while the screen isn't in front. */
+    override fun onPause() {
+        super.onPause()
+        resumed = false
+        stopNfc()
+        handler.removeCallbacks(poll)
+        handler.removeCallbacks(advance)
+    }
 
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putInt("index", index) }
     override fun onDestroy() { handler.removeCallbacksAndMessages(null); if (queue.isNotEmpty()) web.destroy(); super.onDestroy() }
@@ -78,19 +96,24 @@ class CheckActivity : Activity() {
     private fun onRta() = web.url?.startsWith("https://$HOST/") == true
     private fun script(name: String) = assets.open(name).bufferedReader().use { it.readText() }.trim().removeSuffix(";")
 
-    private fun show(text: String, label: Int?, onClick: () -> Unit = {}) {
-        if (message.text.toString() != text) message.text = text
-        action.visibility = if (label == null) View.GONE else View.VISIBLE
-        label?.let(action::setText)
-        action.setOnClickListener { onClick() }
+    private fun show(text: String, failed: Boolean = false) {
+        message.text = text
+        retry.visibility = if (failed) View.VISIBLE else View.GONE
+        enter.visibility = if (read) View.GONE else View.VISIBLE
+    }
+
+    private fun startPolling() {
+        handler.removeCallbacks(poll)
+        if (resumed && prepared && !entering && !read && !failed) handler.post(poll)
     }
 
     /** A fresh page per card, so one card's result can never be read as another's. */
     private fun load() {
         failed = false
         read = false
+        prepared = false
         handler.removeCallbacks(poll)
-        show(getString(R.string.check_loading), null)
+        show(getString(R.string.check_loading))
         web.visibility = View.INVISIBLE // hides the previous card's page or an error page
         web.loadUrl(PAGE)
     }
@@ -100,52 +123,57 @@ class CheckActivity : Activity() {
         handler.removeCallbacks(poll)
         web.visibility = View.INVISIBLE
         val text = if (code == WebViewClient.ERROR_HOST_LOOKUP) R.string.check_no_host else R.string.check_failed
-        show(getString(text), R.string.retry) { load() }
+        show(getString(text), failed = true)
     }
 
     private fun prepare() {
         web.visibility = View.VISIBLE
         // The tag ID is digits only, so it is safe to place in the script.
         web.evaluateJavascript("${script("prepare.js")}('${card.tagId}')") { ok ->
-            if (isDestroyed) return@evaluateJavascript
+            if (isDestroyed || failed || read) return@evaluateJavascript
             if (ok == "true") {
-                show(getString(R.string.check_search, card.name, index + 1, queue.size), null)
-                handler.removeCallbacks(poll)
-                handler.post(poll)
-            } else show(getString(R.string.check_changed), R.string.enter) { enter() }
+                prepared = true
+                show(getString(R.string.check_search, card.name, index + 1, queue.size))
+                startPolling()
+            } else show(getString(R.string.check_changed))
         }
     }
 
     internal fun onRead(json: String?) {
-        if (isDestroyed || failed || read || json == null || json == "null") return
+        if (isDestroyed || !resumed || entering || failed || read || json == null || json == "null") return
         val o = JSONObject(json)
         if (o.getString("tag") != card.tagId) return
-        handler.removeCallbacks(poll)
-        read = true
         val fils = findBalance(o.getString("text"))
-        if (fils != null) {
-            store(fils)
-            show(getString(R.string.check_saved, card.name, formatFils(fils)), null)
-            handler.postDelayed(advance, 1500) // long enough to see what was saved
-        } else show(getString(R.string.check_unread, card.name), R.string.enter) { enter() }
+        if (fils != null) return finishCard(fils)
+        handler.removeCallbacks(poll)
+        prepared = false // don't read the same unclear result again
+        show(getString(R.string.check_unread, card.name))
     }
 
+    /** Always available, so a known balance can be saved even if RTA's page fails or changes. */
     private fun enter() {
+        entering = true
+        handler.removeCallbacks(poll)
         val input = EditText(this).apply {
             setHint(R.string.hint_amount)
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
         }
         val d = AlertDialog.Builder(this).setTitle(card.name).setView(input)
-            .setPositiveButton(R.string.save, null).setNegativeButton(android.R.string.cancel, null).show()
+            .setPositiveButton(R.string.save, null).setNegativeButton(android.R.string.cancel, null)
+            .setOnDismissListener { entering = false; startPolling() }.show()
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val fils = parseFils(input.text.toString())
-            if (fils == null) input.error = getString(R.string.err_amount) else { d.dismiss(); store(fils); next() }
+            if (fils == null) input.error = getString(R.string.err_amount) else { finishCard(fils); d.dismiss() }
         }
     }
 
-    private fun store(fils: Long) {
-        store.update(card.id, card.tagId) { it.copy(balanceFils = fils, updatedAt = System.currentTimeMillis()) }
+    private fun finishCard(fils: Long) {
+        read = true
+        handler.removeCallbacks(poll)
+        val saved = store.update(card.id, card.tagId) { it.copy(balanceFils = fils, updatedAt = System.currentTimeMillis()) }
         NolWidget.redraw(this)
+        show(if (saved) getString(R.string.check_saved, card.name, formatFils(fils)) else getString(R.string.check_gone, card.name))
+        handler.postDelayed(advance, 1500) // long enough to see what was saved
     }
 
     private fun next() {

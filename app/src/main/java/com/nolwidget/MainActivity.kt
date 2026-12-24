@@ -147,8 +147,9 @@ class MainActivity : Activity() {
                 tag.error = getString(R.string.err_duplicate); return@setOnClickListener
             }
             val label = name.text.toString().trim().ifEmpty { getString(R.string.default_name, id.takeLast(4)) }
-            store.put(if (card != null && card.tagId == id) card.copy(name = label)
-                else Card(card?.id ?: UUID.randomUUID().toString(), label, id))
+            // A rename changes only the name: a check may have saved a newer balance since the form opened.
+            if (card != null && card.tagId == id) store.update(card.id, id) { it.copy(name = label) }
+            else store.put(Card(card?.id ?: UUID.randomUUID().toString(), label, id))
             NolWidget.redraw(this)
             render()
             dialog.dismiss()

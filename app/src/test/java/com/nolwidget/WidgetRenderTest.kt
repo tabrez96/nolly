@@ -125,12 +125,14 @@ class WidgetRenderTest {
     @Test fun failedLoadExplainsAndRetries() {
         val a = Robolectric.buildActivity(CheckActivity::class.java, Intent().putExtra(CheckActivity.CARD_ID, "b")).setup().get()
         val message = a.findViewById<android.widget.TextView>(R.id.message)
-        val action = a.findViewById<android.widget.Button>(R.id.action)
+        val retry = a.findViewById<View>(R.id.retry)
         a.onLoadFailed(android.webkit.WebViewClient.ERROR_HOST_LOOKUP)
         assertEquals(c.getString(R.string.check_no_host), message.text.toString())
         assertEquals(View.INVISIBLE, a.findViewById<View>(R.id.web).visibility)
-        assertEquals(c.getString(R.string.retry), action.text.toString())
-        action.performClick()
+        assertEquals(View.VISIBLE, retry.visibility)
+        assertEquals(View.VISIBLE, a.findViewById<View>(R.id.enter).visibility)
+        retry.performClick()
+        assertEquals(View.GONE, retry.visibility)
         assertEquals(c.getString(R.string.check_loading), message.text.toString())
         a.onLoadFailed(android.webkit.WebViewClient.ERROR_CONNECT)
         assertEquals(c.getString(R.string.check_failed), message.text.toString())
@@ -182,8 +184,58 @@ class WidgetRenderTest {
         a.onRead(result("0400000003", "Something went wrong !!"))
         pass(5000)
         assertFalse(a.isFinishing); assertNull(saved(2)); assertEquals(4000L, saved(1))
-        assertEquals(c.getString(R.string.enter), a.findViewById<android.widget.Button>(R.id.action).text.toString())
+        assertEquals(View.VISIBLE, a.findViewById<View>(R.id.enter).visibility)
         a.findViewById<View>(R.id.skip).performClick()
         assertTrue(a.isFinishing)
+    }
+
+    private fun check(id: String) =
+        Robolectric.buildActivity(CheckActivity::class.java, Intent().putExtra(CheckActivity.CARD_ID, id)).setup()
+    private fun latestDialog() = org.robolectric.shadows.ShadowDialog.getLatestDialog() as android.app.AlertDialog
+    private fun message(a: CheckActivity) = a.findViewById<android.widget.TextView>(R.id.message).text.toString()
+
+    @Test fun balanceCanBeEnteredWithoutThePage() {
+        val a = check("b").get()
+        a.onLoadFailed(android.webkit.WebViewClient.ERROR_CONNECT)
+        a.findViewById<View>(R.id.enter).performClick()
+        a.onRead(result("0400000002", "AED 1.00")) // ignored while the form is open
+        val d = latestDialog()
+        fun input(v: View): android.widget.EditText? = v as? android.widget.EditText
+            ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { input(g.getChildAt(it)) } }
+        input(d.window!!.decorView)!!.setText("31.25")
+        d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        assertEquals(3125L, CardStore(c).cards()[1].balanceFils)
+        pass(1600)
+        assertTrue(a.isFinishing)
+    }
+
+    @Test fun nothingHappensInTheBackground() {
+        val ctl = check("b"); val a = ctl.get()
+        ctl.pause()
+        a.onRead(result("0400000002", "AED 40.00"))
+        assertEquals(520L, CardStore(c).cards()[1].balanceFils)
+        ctl.resume()
+        a.onRead(result("0400000002", "AED 40.00"))
+        ctl.pause(); pass(5000)
+        assertFalse(a.isFinishing)
+        ctl.resume(); pass(1600)
+        assertTrue(a.isFinishing)
+    }
+
+    @Test fun removedCardIsNotReportedAsSaved() {
+        val a = check("b").get()
+        CardStore(c).remove("b")
+        a.onRead(result("0400000002", "AED 40.00"))
+        assertEquals(c.getString(R.string.check_gone, "Family card"), message(a))
+    }
+
+    @Test fun renamingKeepsANewerBalance() {
+        val a = main()
+        a.findViewById<ViewGroup>(R.id.cards).getChildAt(1).performClick()
+        CardStore(c).update("b", "0400000002") { it.copy(balanceFils = 4000) } // a check while the form is open
+        val d = latestDialog()
+        d.findViewById<android.widget.EditText>(R.id.name).setText("Kids")
+        d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        assertEquals("Kids" to 4000L, CardStore(c).cards()[1].let { it.name to it.balanceFils })
     }
 }

@@ -25,6 +25,12 @@ class LogicTest {
         assertEquals(123400L, findBalance("AED 1,234"))
         assertEquals(500L, findBalance("5.00 Dhs"))
     }
+    @Test fun ignoresPendingAmounts() {
+        listOf("Pending balance: AED 10.00", "Pending balance: 10.00 AED", "Pending balance\n\nAED 10.00", "AED pending 10.00")
+            .forEach { assertNull(it, findBalance(it)) }
+        assertEquals(2350L, findBalance("Card Balance\n\nAED 23.50\n\nPending balance\n\nAED 10.00"))
+        assertEquals(2350L, findBalance("Pending balance: None\nCard balance: 23.50"))
+    }
     @Test fun refusesToGuess() {
         assertNull(findBalance("Something went wrong !!"))
         assertNull(findBalance("No record for tag 0412345678"))

@@ -42,7 +42,11 @@ fun parseFils(amount: String): Long? {
 fun findBalance(text: String): Long? {
     val number = """-?\d[\d,]*(?:\.\d{1,2})?(?![\d.,]*\d)"""
     val currency = """(?:AED|Dhs?\.?|د\.إ)"""
-    fun find(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE).findAll(text)
+    // Pending amounts aren't on the card yet. Stop at another "balance" so a blank one can't hide the real one.
+    val gap = """(?:(?!balance)[^\d\n-])"""
+    val settled = text.replace(
+        Regex("""\bpending(?:\s+balance)?$gap{0,30}(?:\n\s*)?$gap{0,20}$number(?:\s*$currency)?""", RegexOption.IGNORE_CASE), "\n")
+    fun find(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE).findAll(settled)
         .mapNotNull { parseFils(it.groupValues[1]) }.toSet()
     val labelled = find("""(?<!pending )\bbalance\b[^\d\n-]{0,30}\n?[^\d\n-]{0,20}($number)""")
     if (labelled.isNotEmpty()) return labelled.singleOrNull()

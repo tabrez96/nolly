@@ -31,7 +31,8 @@
     <string name="check_failed">Couldn\'t load RTA\'s page. Check your connection and retry.</string>
     <string name="check_no_host">Can\'t find RTA\'s site. If you use a VPN or ad blocker, pause it and retry.</string>
     <string name="check_changed">RTA\'s page has changed. Search there, then enter the balance.</string>
-    <string name="enter">Enter</string>
+    <string name="check_gone">%s was changed or removed, so nothing was saved</string>
+    <string name="enter">Enter balance</string>
     <string name="skip">Skip</string>
     <string name="retry">Retry</string>
     <string name="hint_amount">Balance in AED</string>
