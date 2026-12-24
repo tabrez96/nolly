@@ -1,0 +1,11 @@
+<resources>
+    <color name="n_bg">#F2F2F2</color>
+    <color name="n_fg">#000000</color>
+    <color name="n_dim">#666666</color>
+    <color name="n_red">#D71921</color>
+    <color name="m_bg">#F3EDF7</color>
+    <color name="m_fg">#1D1B20</color>
+    <color name="m_dim">#49454F</color>
+    <color name="m_accent">#6750A4</color>
+    <color name="m_low">#B3261E</color>
+</resources>
