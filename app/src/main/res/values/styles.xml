@@ -1,0 +1,12 @@
+<resources>
+    <style name="AppBase" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+    <style name="App" parent="AppBase">
+        <item name="android:windowBackground">@color/m_bg</item>
+        <item name="android:textColorPrimary">@color/m_fg</item>
+        <item name="android:textColorSecondary">@color/m_dim</item>
+        <item name="android:colorAccent">@color/m_accent</item>
+    </style>
+</resources>
